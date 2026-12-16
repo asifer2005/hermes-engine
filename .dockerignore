@@ -1,0 +1,7 @@
+.env
+.venv
+.tools
+.cache
+.tmp
+**/__pycache__
+state/worker.lock

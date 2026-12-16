@@ -1,0 +1,30 @@
+# state/strategy.example.yaml — Plantilla de estrategia para hermes-engine.
+#
+# Copia este fichero como state/strategy.yaml y rellena TODOS los placeholders <...>.
+# El arranque rechaza cualquier placeholder sin rellenar (validación fail-closed).
+# Tipos registrados en el motor: rsi_signal, grid.
+
+type: <type>            # Obligatorio. Valores válidos: rsi_signal | grid
+version: "<version>"    # Cadena no vacía; se archiva con cada operación cerrada.
+
+# --- Común a todos los tipos ---
+initial_usdt: <initial_usdt>                      # Capital simulado inicial (> 0).
+fee_pct_per_side: <fee_pct_per_side>              # Comisión por lado en % (>= 0).
+slippage_pct_per_side: <slippage_pct_per_side>    # Slippage por lado en % (>= 0).
+
+# --- Parámetros de rsi_signal (elimina este bloque si usas grid) ---
+entry:
+  direction: long                # Solo se admite "long".
+  threshold: <threshold>         # Entrada cuando RSI <= threshold (1..99 y < exit_rsi).
+stop_loss_pct: <stop_loss_pct>   # Stop por posición en % (> 0).
+position_size_r: <position_size_r>  # Riesgo por operación como fracción de 1R (> 0; 1R = 1% del equity).
+rsi_period: <rsi_period>         # Periodo RSI (entero >= 1).
+exit_rsi: <exit_rsi>             # Salida cuando RSI >= exit_rsi (1..99 y > threshold).
+
+# --- Parámetros de grid (descomenta y rellena si type: grid; opera sobre UN solo activo) ---
+# lower_pct: 8.0                 # % bajo el ancla => límite inferior (stop del grid).
+# upper_pct: 8.0                 # % sobre el ancla => límite superior (informativo en fase 1).
+# levels: 8                      # Nº de niveles de compra bajo el ancla (entero >= 1).
+# spacing_pct: 1.0               # Separación entre niveles; regla de oro: >= 3x coste round-trip.
+# order_usdt: 50.0               # Notional fijo por nivel (>= 10, mínimo Binance Spot).
+# max_exposure_pct: 60.0         # Cap de exposición total (% del equity inicial, <= 100).

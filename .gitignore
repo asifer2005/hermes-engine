@@ -1,0 +1,11 @@
+.env
+.venv/
+.tools/
+.cache/
+.tmp/
+__pycache__/
+state/*
+!state/goal.yaml
+!state/strategy.yaml
+!state/strategy.example.yaml
+.env.*
