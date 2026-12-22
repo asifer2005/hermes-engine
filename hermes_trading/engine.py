@@ -70,7 +70,7 @@ class Engine:
         p["qty"] -= qty
         p["cost"] -= cost_basis
         p["entry_fee"] -= entry_fee_basis
-        if p["qty"] <= 0:
+        if p["qty"] <= 1e-12:  # residuo de coma flotante tras ventas parciales
             del self.book["positions"][asset]
         return proceeds
 

@@ -23,6 +23,9 @@ def exclusive():
         yield
 
 async def pull(name, fetch, failures):
+    # Solo el precio decide operaciones. Un fallo del contexto degrada el
+    # heartbeat, pero nunca detiene el worker.
+    required=name=="price"
     for attempt in range(4):
         try:
             response=await fetch()
@@ -31,9 +34,16 @@ async def pull(name, fetch, failures):
             failures[name]=0
             return response
         except (ValueError, KeyError, TypeError, IndexError, ParseError) as error:
+            if not required:
+                failures[name]+=1
+                print(f"Contexto {name} no disponible: {type(error).__name__}",flush=True)
+                return None
             raise SchemaError(f"Esquema inválido en {name}") from error
-        except (httpx.HTTPError,OSError):
+        except (httpx.HTTPError,OSError) as error:
             failures[name]+=1
+            if failures[name]>=5 and not required:
+                print(f"Contexto {name} no disponible: {type(error).__name__}",flush=True)
+                return None
             if failures[name]>=5:
                 raise RuntimeError(f"Circuito abierto en {name} tras cinco fallos consecutivos") from None
             if attempt==3:
@@ -60,7 +70,7 @@ async def worker(assets,goal,once):
         if not ledger.exists() and (STATE/"trades.jsonl").exists() and (STATE/"trades.jsonl").stat().st_size:
             raise RuntimeError("Falta el estado de cartera de las operaciones guardadas.")
         export(book)
-        adapters={"price":lambda:price.fetch(assets),"onchain":onchain.fetch,"news":news.fetch,"macro":macro.fetch}
+        adapters={"price":lambda:price.fetch(assets,book["last"] if book["positions"] else None),"onchain":onchain.fetch,"news":news.fetch,"macro":macro.fetch}
         failures=dict.fromkeys(adapters,0)
         print("Booting hermes-engine worker (paper)",flush=True)
         try:
@@ -76,7 +86,7 @@ async def worker(assets,goal,once):
                     # Catch up existing positions minute by minute after transient outages.
                     begin=book["last"]+60 if book["positions"] else latest
                     for end in range(begin,latest+1,60):
-                        samples={a:[b for b in rows if b["t"]<end] for a,rows in data.items()}
+                        samples={a:price.window(rows,end) for a,rows in data.items()}
                         if not all(len(r)>strategy.min_bars() and r[-1]["t"]+60==end for r in samples.values()):
                             raise RuntimeError("Faltan minutos para reconstruir la cartera")
                         tick(book,samples,strategy,goal)

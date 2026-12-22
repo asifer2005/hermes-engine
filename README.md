@@ -20,7 +20,8 @@ The engine core (`hermes_trading/engine.py`) is strategy-agnostic: it handles bu
 - Portfolio-level accounting with fees, slippage, position sizing, and drawdown monitoring.
 - Persistent portfolio state, JSONL closed-trade export, heartbeat/status output, and a single-worker lock.
 - Auxiliary context adapters for on-chain data, crypto news, and the US Federal Reserve's DFF rate.
-- Retry/backoff for transient data-source failures, schema validation, and circuit-breaker behavior.
+- Retry/backoff for transient data-source failures and schema validation. Repeated price failures stop the worker (circuit breaker); auxiliary context failures only mark the heartbeat as degraded.
+- Restart recovery: with open positions, missed one-minute candles are fetched and replayed in order.
 - Offline checks for portfolio behavior, risk halts, schema validation, strategy resolution, and restart consistency.
 
 ## Architecture

@@ -2,11 +2,12 @@
 import asyncio
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from hermes_trading import REFLECTIONS_ENABLED, ROOT, config
 from hermes_trading import loop
-from hermes_trading.adapters import result, SchemaError
+from hermes_trading.adapters import price, result, SchemaError
 from hermes_trading.engine import initial, tick
 from hermes_trading.score import score
 from hermes_trading.strategies import build_strategy
@@ -139,6 +140,56 @@ async def check():
     tick(hbook, htape, grid, goal)
     assert hbook["halted"] and hbook["strategy_state"]["halted"]
     assert not hbook["positions"] and not hbook["strategy_state"]["open_buys"]
+
+    # Reinicio del worker con compras abiertas: la cartera pasa por JSON.
+    rows = [dict(t=0, o=100.0, h=100.0, l=100.0, c=100.0)]
+    ggoal = dict(goal, asset=["BTC/USDT"])
+    with TemporaryDirectory(dir=ROOT) as temp:
+        path = Path(temp)
+        with patch.object(loop, "STATE", path), \
+             patch.object(loop, "config", lambda name: GRID_YAML if name == "strategy" else ggoal), \
+             patch.object(loop, "pull", AsyncMock(
+                side_effect=lambda name, *_: result("synthetic", {"BTC/USDT": rows} if name == "price" else {}))):
+            def saved():
+                return loop.json.loads((path/"portfolio.json").read_text(encoding="utf-8"))
+            await loop.worker(["BTC/USDT"], ggoal, True)           # ancla=100
+            rows.append(dict(t=60, o=100.0, h=100.0, l=99.0, c=99.0))
+            await loop.worker(["BTC/USDT"], ggoal, True)           # compra nivel 99
+            assert list(saved()["strategy_state"]["open_buys"]) == ["0"]
+            # Parada de tres horas: se reconstruye minuto a minuto y no recompra el nivel.
+            rows += [dict(t=60*i, o=99.0, h=99.5, l=99.0, c=99.0) for i in range(2, 182)]
+            await loop.worker(["BTC/USDT"], ggoal, True)
+            book = saved()
+            assert book["last"] == 182*60 and list(book["strategy_state"]["open_buys"]) == ["0"]
+            rows.append(dict(t=60*182, o=99.0, h=100.0, l=99.0, c=100.0))
+            await loop.worker(["BTC/USDT"], ggoal, True)           # vende en 100
+            book = saved()
+            assert not book["positions"] and [t["reason"] for t in book["closed"]] == ["grid_sell_0"]
+
+    # Paginación: con ``since`` llegan todas las velas desde la parada, sin huecos.
+    now, since = 6_000_000, 6_000_000 - 3000*60
+    async def klines(url, params, headers):
+        first, last = params["startTime"]//1000, (params["endTime"]+1)//1000
+        page = range(first, last, 60)[:params["limit"]]
+        return SimpleNamespace(json=lambda: [[t*1000, "100", "100", "100", "100"] for t in page])
+    with patch.object(price, "get", klines), patch.object(price, "settings", dict), \
+         patch.object(price.time, "time", lambda: now):
+        assert len((await price.fetch(["BTC/USDT"]))["data"]["BTC/USDT"]) == price.WINDOW
+        bars = (await price.fetch(["BTC/USDT"], since))["data"]["BTC/USDT"]
+    assert len(bars) == 3000 + price.WINDOW and bars[-1]["t"] == now - 60
+    assert len(price.window(bars, since + 60)) == price.WINDOW
+
+    # El contexto informativo nunca detiene el worker; el precio sí.
+    down, broken = AsyncMock(side_effect=OSError("caída")), AsyncMock(return_value={"schema_version": 2})
+    for name in ("macro", "news", "onchain"):
+        assert await loop.pull(name, down, {name: 4}) is None
+        assert await loop.pull(name, broken, {name: 0}) is None
+    try:
+        await loop.pull("price", down, {"price": 4})
+    except RuntimeError as e:
+        assert "Circuito abierto" in str(e)
+    else:
+        raise AssertionError("cinco fallos de precio deben detener el worker")
 
     print("OK: portfolio, fees, 20% halt, score, schema, restart, "
           "grid (golden rule, exposure cap, range halt), RSI regression.")

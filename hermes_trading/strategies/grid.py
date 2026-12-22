@@ -61,6 +61,9 @@ class Grid(Strategy):
     def initialize(self, book):
         if not book.get("strategy_state"):
             book["strategy_state"] = {"anchor": None, "open_buys": {}, "halted": False}
+        # JSON guarda las claves como texto: al recargar la cartera vuelven a ser enteros.
+        st = book["strategy_state"]
+        st["open_buys"] = {int(idx): qty for idx, qty in st["open_buys"].items()}
 
     def _levels(self, anchor):
         p = self.params
